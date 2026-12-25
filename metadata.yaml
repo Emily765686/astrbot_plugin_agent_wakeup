@@ -3,8 +3,8 @@ display_name: 主 Agent 动态主动唤醒
 short_desc: 只叫醒机器人，让机器人自己决定要不要开口。
 desc: 动态沉默窗调度与原生主 Agent 唤醒。保留原私聊会话、人格、历史、长期记忆和工具；插件不生成话术、不判断情绪、不代聊。
 version: 0.2.0
-author: local
-repo: ""
+author: Emily765686
+repo: https://github.com/Emily765686/astrbot_plugin_agent_wakeup
 astrbot_version: ">=4.30.0"
 views:
   - name: app
