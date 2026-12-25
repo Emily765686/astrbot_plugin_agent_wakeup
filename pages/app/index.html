@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>主 Agent 动态主动唤醒</title>
+  <style>
+    :root {
+      --bg: #f3f7fc; --card: #ffffff; --text: #16263d; --muted: #5d718b;
+      --line: #dbe6f3; --blue: #2563eb; --blue-deep: #1746a2; --soft: #eaf2ff;
+      --ok: #147a53; --ok-bg: #e9f8f1; --err: #b4233c; --err-bg: #fff0f2;
+      --warn: #8a5a08; --warn-bg: #fff7e4; --shadow: 0 9px 28px rgba(31, 75, 135, .08);
+    }
+    [data-theme="dark"] {
+      --bg: #0d1726; --card: #152238; --text: #edf4ff; --muted: #a3b6d0;
+      --line: #283c59; --blue: #7eb2ff; --blue-deep: #a9ceff; --soft: #1b3153;
+      --ok: #70deb2; --ok-bg: #15382d; --err: #ff9dac; --err-bg: #40202a;
+      --warn: #ffd079; --warn-bg: #3b2e18; --shadow: 0 9px 28px rgba(0, 0, 0, .22);
+    }
+    * { box-sizing: border-box; }
+    html, body { max-width: 100%; overflow-x: hidden; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+    button, input, textarea { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: wait; opacity: .68; }
+    .shell { width: 100%; max-width: 1040px; margin: 0 auto; padding: 24px 18px 42px; }
+    .hero { display: flex; align-items: center; gap: 15px; margin-bottom: 18px; }
+    .mark { flex: 0 0 auto; width: 50px; height: 50px; border-radius: 16px; display: grid; place-items: center; color: white; font-weight: 800; font-size: 22px; background: linear-gradient(145deg, #3389f5, #1346a1); box-shadow: 0 8px 20px rgba(31, 104, 224, .28); }
+    .hero-copy { min-width: 0; flex: 1; }
+    h1 { margin: 0; font-size: clamp(20px, 4.2vw, 28px); letter-spacing: -.02em; line-height: 1.28; }
+    .subtitle { margin: 4px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+    .pill { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; border-radius: 99px; padding: 5px 10px; font-size: 12px; font-weight: 650; background: var(--soft); color: var(--blue-deep); white-space: nowrap; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .pill.off { color: var(--muted); background: var(--line); }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); padding: 20px; margin-top: 16px; min-width: 0; }
+    .card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+    h2 { margin: 0; font-size: 17px; line-height: 1.4; }
+    .caption { color: var(--muted); font-size: 12px; margin: 0; }
+    .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+    .stat { min-width: 0; padding: 14px; border-radius: 14px; background: var(--soft); border: 1px solid transparent; }
+    .stat-label { color: var(--muted); font-size: 12px; margin-bottom: 5px; }
+    .stat-value { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+    .wide { grid-column: 1 / -1; }
+    .decision { display: flex; gap: 10px; align-items: flex-start; }
+    .decision .badge { flex: 0 0 auto; margin-top: 2px; padding: 3px 8px; border-radius: 7px; font-size: 12px; font-weight: 700; background: var(--line); color: var(--text); }
+    .decision.sent .badge { background: var(--ok-bg); color: var(--ok); }
+    .decision.silent .badge { background: var(--soft); color: var(--blue-deep); }
+    .decision.cancelled .badge { background: var(--warn-bg); color: var(--warn); }
+    .decision.failed .badge { background: var(--err-bg); color: var(--err); }
+    .decision-title { font-weight: 700; overflow-wrap: anywhere; }
+    .decision-detail { color: var(--muted); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+    .notice { display: none; margin-top: 13px; border-radius: 12px; padding: 10px 12px; font-size: 13px; overflow-wrap: anywhere; }
+    .notice.show { display: block; }
+    .notice.ok { color: var(--ok); background: var(--ok-bg); }
+    .notice.err { color: var(--err); background: var(--err-bg); }
+    .notice.info { color: var(--blue-deep); background: var(--soft); }
+    .notice.warn { color: var(--warn); background: var(--warn-bg); }
+    .switch-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+    .switch-row strong { display: block; font-size: 15px; }
+    .switch-row span.hint { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; overflow-wrap: anywhere; }
+    .switch { position: relative; flex: 0 0 auto; width: 49px; height: 28px; margin-top: 1px; }
+    .switch input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 1; }
+    .track { display: block; width: 49px; height: 28px; border-radius: 99px; background: var(--line); transition: background .15s; }
+    .track::after { content: ""; display: block; width: 22px; height: 22px; border-radius: 50%; background: white; box-shadow: 0 1px 5px rgba(0,0,0,.24); transform: translate(3px, 3px); transition: transform .15s; }
+    .switch input:checked + .track { background: var(--blue); }
+    .switch input:checked + .track::after { transform: translate(24px, 3px); }
+    .switch input:focus-visible + .track { outline: 2px solid var(--blue); outline-offset: 3px; }
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+    .field { min-width: 0; }
+    .field.full { grid-column: 1 / -1; }
+    label.field-title { display: block; font-size: 13px; font-weight: 650; margin-bottom: 6px; }
+    input[type="number"], input[type="time"], input[type="text"], textarea { width: 100%; min-width: 0; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 11px; outline: none; transition: border-color .15s, box-shadow .15s; }
+    input:focus, textarea:focus { border-color: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 16%, transparent); }
+    textarea { min-height: 104px; resize: vertical; line-height: 1.65; }
+    .field .hint { margin: 6px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+    .inline-check { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; margin-bottom: 8px; color: var(--text); }
+    .inline-check input { accent-color: var(--blue); width: 16px; height: 16px; margin: 0; }
+    .quiet-times { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; }
+    .quiet-times .dash { color: var(--muted); }
+    .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+    .btn { appearance: none; border: 1px solid transparent; border-radius: 11px; padding: 10px 17px; font-weight: 700; font-size: 14px; line-height: 1.35; transition: transform .1s, filter .15s; }
+    .btn:not(:disabled):active { transform: translateY(1px); }
+    .btn.primary { background: linear-gradient(145deg, #2d7bf0, #1b58c7); color: #fff; box-shadow: 0 5px 13px rgba(34, 101, 218, .22); }
+    .btn.soft { background: var(--soft); color: var(--blue-deep); border-color: color-mix(in srgb, var(--blue) 20%, transparent); }
+    .btn.ghost { background: var(--card); color: var(--muted); border-color: var(--line); }
+    .btn.sent { background: var(--ok-bg); color: var(--ok); }
+    .btn.silent { background: var(--soft); color: var(--blue-deep); }
+    .btn.failed { background: var(--err-bg); color: var(--err); }
+    .save-feedback { margin-top: 10px; }
+    .test-layout { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
+    .test-copy { flex: 1 1 240px; min-width: 0; }
+    .test-copy p { margin: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+    .test-button { flex: 0 1 auto; white-space: normal; max-width: 100%; }
+    .footer-note { color: var(--muted); font-size: 12px; text-align: center; padding: 17px 8px 0; overflow-wrap: anywhere; }
+    .mono { font-variant-numeric: tabular-nums; }
+    @media (max-width: 780px) {
+      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .wake-stat { grid-column: 1 / -1; }
+    }
+    @media (max-width: 560px) {
+      .shell { padding: 15px 11px 30px; }
+      .card { padding: 15px; border-radius: 15px; margin-top: 12px; }
+      .hero { gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+      .mark { width: 43px; height: 43px; border-radius: 13px; font-size: 19px; }
+      .hero-copy { flex-basis: calc(100% - 56px); }
+      .pill { margin-left: 53px; }
+      .form-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+      .field.full { grid-column: auto; }
+      .switch-row { padding: 12px; }
+      .btn { padding: 10px 14px; }
+      .stats { gap: 9px; }
+      .stat { padding: 12px; }
+      .stat-value { font-size: 14px; }
+      .test-button { width: 100%; }
+    }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <div class="mark" aria-hidden="true">云</div>
+      <div class="hero-copy">
+        <h1>让机器人自己决定，要不要找你</h1>
+        <p class="subtitle">插件只负责计时和叫醒 · 说话、沉默、内容全由原来的主 Agent 决定</p>
+      </div>
+      <span class="pill off" id="runPill"><i class="dot"></i><span id="runText">连接中…</span></span>
+    </header>
+
+    <section class="card" aria-labelledby="statusTitle">
+      <div class="card-heading">
+        <h2 id="statusTitle">此刻的状态</h2>
+        <p class="caption mono" id="clockLabel">服务器时间 —</p>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="stat-label">上次主动时间</div><div class="stat-value mono" id="lastProactive">尚无</div></div>
+        <div class="stat"><div class="stat-label">今日已发</div><div class="stat-value mono" id="todaySent">—</div></div>
+        <div class="stat wake-stat"><div class="stat-label">今日已唤醒</div><div class="stat-value mono" id="todayWakes">—</div></div>
+        <div class="stat"><div class="stat-label">下次唤醒时间</div><div class="stat-value mono" id="nextWake">—</div></div>
+        <div class="stat"><div class="stat-label">调度状态</div><div class="stat-value" id="schedulerState">—</div></div>
+        <div class="stat wide">
+          <div class="stat-label">最近一次判断结果</div>
+          <div class="decision" id="decisionBox">
+            <span class="badge" id="decisionBadge">尚无</span>
+            <div><div class="decision-title" id="decisionTitle">还没有唤醒记录</div><div class="decision-detail" id="decisionDetail">可以先点下方「测试唤醒」，看机器人自己的反应。</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="notice" id="statusNotice" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="card" aria-labelledby="configTitle">
+      <div class="card-heading">
+        <h2 id="configTitle">动态沉默窗</h2>
+        <p class="caption">保存后立即生效，不需要重载或重启</p>
+      </div>
+      <div class="switch-row">
+        <div><strong>启用随机计时唤醒</strong><span class="hint">关闭只会暂停自动唤醒和取消尚未发出的任务；手动测试仍可用。</span></div>
+        <label class="switch" aria-label="启用随机计时唤醒"><input id="enabled" type="checkbox"><span class="track"></span></label>
+      </div>
+      <form id="configForm" novalidate>
+        <div class="form-grid">
+          <div class="field">
+            <label class="field-title" for="minMinutes">最短沉默窗</label>
+            <input id="minMinutes" type="number" min="0.05" max="10080" step="0.05" inputmode="decimal" aria-describedby="minHint">
+            <p class="hint" id="minHint">单位：分钟。每条你的消息之后，重新随机一个等待时间。</p>
+          </div>
+          <div class="field">
+            <label class="field-title" for="maxMinutes">最长沉默窗</label>
+            <input id="maxMinutes" type="number" min="0.05" max="10080" step="0.05" inputmode="decimal" aria-describedby="maxHint">
+            <p class="hint" id="maxHint">单位：分钟。必须不小于最短值；默认 30–90 分钟。</p>
+          </div>
+          <div class="field">
+            <label class="field-title" for="dailyLimit">每日最多主动发送</label>
+            <input id="dailyLimit" type="number" min="1" max="100" step="1" inputmode="numeric" aria-describedby="dailyHint">
+            <p class="hint" id="dailyHint">只计真正发出并成功的消息；用满后当天停止，次日免打扰结束时恢复。</p>
+          </div>
+          <div class="field">
+            <label class="field-title" for="dailyWakeLimit">每日最多唤醒</label>
+            <input id="dailyWakeLimit" type="number" min="1" max="100" step="1" inputmode="numeric" aria-describedby="wakeHint">
+            <p class="hint" id="wakeHint">每次叫醒计一次，机器人说话或选择沉默都计入；默认 12 次，用满当天停止，次日恢复。</p>
+          </div>
+          <div class="field full">
+            <label class="field-title" for="timezone">计时时区</label>
+            <input id="timezone" type="text" autocomplete="off" spellcheck="false" aria-describedby="tzHint">
+            <p class="hint" id="tzHint">IANA 时区名；午夜的每日上限重置也按这个时区。</p>
+          </div>
+          <div class="field full">
+            <span class="field-title" id="quietGroupLabel">免打扰时段</span>
+            <label class="inline-check"><input id="quietEnabled" type="checkbox"><span>开启免打扰（到点顺延到结束后再判断）</span></label>
+            <div class="quiet-times" aria-labelledby="quietGroupLabel">
+              <input id="quietStart" type="time" aria-label="免打扰开始时间">
+              <span class="dash" aria-hidden="true">至</span>
+              <input id="quietEnd" type="time" aria-label="免打扰结束时间">
+            </div>
+            <p class="hint">开始时间晚于结束时间即跨午夜，例如 23:00 至 08:00。免打扰期间绝不触发。</p>
+          </div>
+          <div class="field full">
+            <label class="field-title" for="whitelist">白名单私聊</label>
+            <textarea id="whitelist" spellcheck="false" placeholder="每行一条，例如 qq_123456:FriendMessage:789012&#10;也可以只填对方的 QQ 号" aria-describedby="whiteHint"></textarea>
+            <p class="hint" id="whiteHint">只监听这些私聊里「对方发来的消息」，机器人自己的回复不重置计时。群聊永远不参与。</p>
+          </div>
+        </div>
+        <div class="toolbar">
+          <button class="btn primary" id="saveBtn" type="submit">保存配置</button>
+          <button class="btn ghost" id="resetBtn" type="button">还原为已保存配置</button>
+        </div>
+        <div class="notice save-feedback" id="saveNotice" role="status" aria-live="polite"></div>
+      </form>
+    </section>
+
+    <section class="card" aria-labelledby="testTitle">
+      <h2 id="testTitle">手动测试一次</h2>
+      <div class="test-layout" style="margin-top:11px">
+        <div class="test-copy"><p>立刻用原生入口叫醒机器人现有的私聊会话。由他自己决定说什么或保持沉默；不会用新模型代聊，也不新建临时会话。</p></div>
+        <button class="btn soft test-button" id="testBtn" type="button">测试唤醒</button>
+      </div>
+      <div class="notice" id="testNotice" role="status" aria-live="polite"></div>
+    </section>
+
+    <p class="footer-note">计时、叫醒、拦截沉默标记、投递或放弃投递。仅此而已。<br>请在 AstrBot 插件详情中打开本页；页面不会修改人格、记忆插件或模型配置。</p>
+  </main>
+
+  <script>
+    "use strict";
+    let bridge = null;
+    const $ = (id) => document.getElementById(id);
+    let currentConfig = null;
+    let editing = false;
+    let saving = false;
+    let manualJob = null;
+    let manualFeedbackJob = null;
+    let pollTimer = null;
+    let statusTimer = null;
+    let busyStatus = false;
+
+    function showNotice(id, kind, text) {
+      const el = $(id);
+      el.className = "notice " + id + " show " + kind;
+      el.textContent = text;
+    }
+    function hideNotice(id) { $(id).className = "notice " + id; }
+    function fillConfig(cfg) {
+      $("enabled").checked = !!cfg.enabled;
+      $("minMinutes").value = cfg.min_silence_minutes;
+      $("maxMinutes").value = cfg.max_silence_minutes;
+      $("dailyLimit").value = cfg.daily_limit;
+      $("dailyWakeLimit").value = cfg.daily_wake_limit ?? 12;
+      $("timezone").value = cfg.timezone || "Asia/Shanghai";
+      const hasQuiet = !!(cfg.quiet_start && cfg.quiet_end);
+      $("quietEnabled").checked = hasQuiet;
+      $("quietStart").value = cfg.quiet_start || "23:00";
+      $("quietEnd").value = cfg.quiet_end || "08:00";
+      $("quietStart").disabled = !hasQuiet;
+      $("quietEnd").disabled = !hasQuiet;
+      $("whitelist").value = (cfg.whitelist || []).join("\n");
+      currentConfig = JSON.parse(JSON.stringify(cfg));
+      editing = false;
+    }
+    function readConfig() {
+      const quiet = $("quietEnabled").checked;
+      return {
+        enabled: $("enabled").checked,
+        min_silence_minutes: Number($("minMinutes").value),
+        max_silence_minutes: Number($("maxMinutes").value),
+        daily_limit: Number($("dailyLimit").value),
+        daily_wake_limit: Number($("dailyWakeLimit").value),
+        quiet_start: quiet ? $("quietStart").value : "",
+        quiet_end: quiet ? $("quietEnd").value : "",
+        whitelist: $("whitelist").value.split(/\r?\n/).map(s => s.trim()).filter(Boolean),
+        timezone: $("timezone").value.trim(),
+      };
+    }
+    async function loadConfig() {
+      const data = await bridge.apiGet("config");
+      fillConfig(data.config);
+      $("saveBtn").textContent = "保存配置";
+      hideNotice("saveNotice");
+    }
+    function validateClient(cfg) {
+      if (!Number.isFinite(cfg.min_silence_minutes) || !Number.isFinite(cfg.max_silence_minutes)) return "请填写有效的最短和最长沉默分钟数。";
+      if (cfg.min_silence_minutes < 0.05 || cfg.max_silence_minutes > 10080) return "沉默窗须在 0.05 到 10080 分钟之间。";
+      if (cfg.min_silence_minutes > cfg.max_silence_minutes) return "最短沉默窗不能大于最长沉默窗。";
+      if (!Number.isInteger(cfg.daily_limit) || cfg.daily_limit < 1 || cfg.daily_limit > 100) return "每日上限须为 1 到 100 的整数。";
+      if (!Number.isInteger(cfg.daily_wake_limit) || cfg.daily_wake_limit < 1 || cfg.daily_wake_limit > 100) return "每日唤醒上限须为 1 到 100 的整数。";
+      if (!cfg.timezone) return "请填写计时时区。";
+      if (cfg.quiet_start && cfg.quiet_end && cfg.quiet_start === cfg.quiet_end) return "免打扰开始与结束相同会关闭免打扰；请设置不同时间，或取消开启。";
+      if ($("quietEnabled").checked && (!cfg.quiet_start || !cfg.quiet_end)) return "开启免打扰时请填写开始和结束时间。";
+      return "";
+    }
+    async function submitConfig(ev) {
+      ev.preventDefault();
+      if (saving) return;
+      const cfg = readConfig();
+      const problem = validateClient(cfg);
+      if (problem) {
+        showNotice("saveNotice", "err", "保存失败：" + problem);
+        $("saveBtn").textContent = "保存失败";
+        return;
+      }
+      saving = true;
+      $("saveBtn").disabled = true;
+      $("saveBtn").textContent = "保存中…";
+      hideNotice("saveNotice");
+      try {
+        const res = await bridge.apiPost("config/save", { config: cfg });
+        fillConfig(res.config);
+        const warning = (res.warnings || []).join("；");
+        showNotice("saveNotice", warning ? "warn" : "ok", warning ? "保存成功，但运行时提示：" + warning : "保存成功，已立即生效，无需重启。");
+        $("saveBtn").textContent = "已保存";
+        await loadStatus();
+      } catch (err) {
+        showNotice("saveNotice", "err", "保存失败：" + (err && err.message ? err.message : String(err)));
+        $("saveBtn").textContent = "保存失败";
+      } finally {
+        saving = false;
+        $("saveBtn").disabled = false;
+      }
+    }
+    function markEditing() {
+      if (saving) return;
+      editing = true;
+      $("saveBtn").textContent = "保存配置";
+      if (!$("saveNotice").classList.contains("show") || !$("saveNotice").classList.contains("err")) {
+        showNotice("saveNotice", "info", "有未保存的更改。点「保存配置」后立即生效。");
+      }
+    }
+    function renderDecision(decision) {
+      const labels = { sent: "已发送", silent: "选择沉默", cancelled: "已作废", failed: "失败" };
+      const box = $("decisionBox");
+      box.className = "decision " + (decision ? decision.action : "");
+      $("decisionBadge").textContent = decision ? (labels[decision.action] || "记录") : "尚无";
+      $("decisionTitle").textContent = decision ? decision.title : "还没有唤醒记录";
+      $("decisionDetail").textContent = decision ? decision.detail : "可以先点下方「测试唤醒」，看机器人自己的反应。";
+    }
+    function renderStatus(data) {
+      $("runPill").className = "pill " + (data.enabled && data.running ? "" : "off");
+      $("runText").textContent = !data.running ? "插件未运行" : (data.enabled ? "随机计时已启用" : "自动计时已暂停");
+      $("clockLabel").textContent = "服务器时间 " + data.now_label + " · " + data.timezone;
+      $("lastProactive").textContent = data.last_proactive_label;
+      $("todaySent").textContent = data.today_sent + " / " + data.daily_limit;
+      $("todayWakes").textContent = data.today_wakes + " / " + data.daily_wake_limit;
+      $("nextWake").textContent = data.next_wake_label;
+      $("schedulerState").textContent = data.active_job ? (data.active_job.mode === "manual" ? "手动唤醒中" : "自动唤醒进行中") : (!data.enabled ? "已暂停" : (data.pause_reason === "quiet_hours" ? "免打扰中" : (data.pause_reason ? "今日额度已用满" : (data.next_wake_at ? "等待沉默到期" : "等待开启下一轮"))));
+      renderDecision(data.last_decision);
+      if (data.storage_error) showNotice("statusNotice", "warn", "运行时提示：" + data.storage_error);
+      else hideNotice("statusNotice");
+      // Keep the terminal button label in place for the short feedback window.
+      if (manualFeedbackJob) return;
+      const active = data.active_job;
+      if (manualJob && active && active.id === manualJob) {
+        $("testBtn").disabled = true;
+        $("testBtn").textContent = "测试发送中…";
+        showNotice("testNotice", "info", active.detail || "机器人正在思考，还没有决定是否开口…");
+      } else if (!manualJob && active && active.mode === "manual") {
+        manualJob = active.id;
+        resumeManualPolling();
+      } else if (!manualJob && active) {
+        $("testBtn").disabled = true;
+        $("testBtn").className = "btn soft test-button";
+        $("testBtn").textContent = "自动唤醒进行中…";
+        showNotice("testNotice", "info", "自动沉默窗已到点，正在等机器人自己判断。");
+      } else if (!manualJob) {
+        $("testBtn").disabled = false;
+        $("testBtn").className = "btn soft test-button";
+        $("testBtn").textContent = "测试唤醒";
+        if (!$("testNotice").classList.contains("show")) hideNotice("testNotice");
+      }
+    }
+    async function loadStatus() {
+      if (busyStatus) return;
+      busyStatus = true;
+      try { renderStatus(await bridge.apiGet("status")); }
+      catch (err) { showNotice("statusNotice", "err", "状态刷新失败：" + (err && err.message ? err.message : String(err))); }
+      finally { busyStatus = false; }
+    }
+    async function testWake() {
+      if (manualJob) return;
+      $("testBtn").disabled = true;
+      $("testBtn").className = "btn soft test-button";
+      $("testBtn").textContent = "测试发送中…";
+      showNotice("testNotice", "info", "正在叫醒机器人现有的私聊主 Agent，等待他自己决定…");
+      try {
+        const res = await bridge.apiPost("test", {});
+        manualJob = res.job_id;
+        if (!manualJob) { throw new Error("服务未返回任务编号"); }
+        resumeManualPolling();
+      } catch (err) {
+        if (String(err && err.message || err).includes("已有唤醒")) {
+          manualJob = "__refresh__";
+          clearTimeout(pollTimer);
+          pollTimer = setTimeout(async () => { manualJob = null; await loadStatus(); }, 1200);
+          $("testBtn").textContent = "测试发送中…";
+          return;
+        }
+        $("testBtn").className = "btn failed test-button";
+        $("testBtn").textContent = "唤醒失败";
+        showNotice("testNotice", "err", "唤醒失败：" + (err && err.message ? err.message : String(err)));
+        $("testBtn").disabled = false;
+      }
+    }
+    async function pollManual() {
+      clearTimeout(pollTimer);
+      if (!manualJob || manualJob === "__refresh__") return;
+      try {
+        const data = await bridge.apiGet("job", { job_id: manualJob });
+        const job = data.job;
+        if (["queued", "running", "sending"].includes(job.state)) {
+          $("testBtn").disabled = true;
+          $("testBtn").textContent = "测试发送中…";
+          showNotice("testNotice", "info", (job.state === "sending" ? "机器人已决定开口，正在投递…" : "机器人正在思考，还没有决定是否开口…") + "（" + job.detail + "）");
+          pollTimer = setTimeout(pollManual, 850);
+          return;
+        }
+        const finished = manualJob;
+        manualJob = null;
+        manualFeedbackJob = finished;
+        const btn = $("testBtn");
+        btn.className = "btn test-button " + job.state;
+        const labels = { sent: "已发送", silent: "机器人选择了沉默", cancelled: "本次已取消", failed: "发送失败" };
+        btn.textContent = labels[job.state] || "本次已结束";
+        if (job.state === "sent") showNotice("testNotice", "ok", "已发送 — 机器人决定开口，消息已投递到原私聊。去看看他找你说了什么吧。");
+        else if (job.state === "silent") showNotice("testNotice", "info", "机器人选择了沉默 — " + job.detail + " 本次没有发送；这正是他的决定。");
+        else if (job.state === "failed") showNotice("testNotice", "err", "失败：" + job.detail);
+        else showNotice("testNotice", "warn", "本次没有发送：" + job.detail);
+        await loadStatus();
+        // Keep the terminal button label visible before inviting another try.
+        setTimeout(() => {
+          if (manualFeedbackJob !== finished) return;
+          manualFeedbackJob = null;
+          if (!manualJob) {
+            btn.disabled = false;
+            btn.className = "btn soft test-button";
+            btn.textContent = "测试唤醒";
+            loadStatus();
+          }
+        }, 2600);
+      } catch (err) {
+        $("testBtn").disabled = false;
+        $("testBtn").textContent = "查询结果失败";
+        showNotice("testNotice", "err", "暂时查不到本次结果：" + (err && err.message ? err.message : String(err)));
+        manualJob = null;
+      }
+    }
+    function resumeManualPolling() { clearTimeout(pollTimer); pollTimer = setTimeout(pollManual, 350); }
+
+    async function main() {
+      // AstrBot injects its bridge SDK at the end of body, after this inline script parses.
+      // Resolve the bridge only once the document (and injected SDK) is ready.
+      bridge = window.AstrBotPluginView || window.AstrBotPluginPage;
+      if (!bridge) {
+        document.querySelector(".shell").innerHTML = '<section class="card"><h1>请在 AstrBot WebUI 中打开本页</h1><p>未检测到 AstrBot 插件页面桥接。</p></section>';
+        return;
+      }
+      try {
+        const ctx = await bridge.ready();
+        if (ctx && typeof ctx.isDark === "boolean") document.documentElement.dataset.theme = ctx.isDark ? "dark" : "light";
+      } catch (err) { console.warn("bridge context unavailable", err); }
+      try {
+        await Promise.all([loadConfig(), loadStatus()]);
+      } catch (err) {
+        showNotice("statusNotice", "err", "页面初始化失败：" + (err && err.message ? err.message : String(err)));
+      }
+      $("configForm").addEventListener("submit", submitConfig);
+      $("resetBtn").addEventListener("click", async () => {
+        try { await loadConfig(); showNotice("saveNotice", "info", "已还原为上次保存的配置；未保存的修改已丢弃。"); }
+        catch (err) { showNotice("saveNotice", "err", "读取失败：" + (err && err.message ? err.message : String(err))); }
+      });
+      $("configForm").addEventListener("input", markEditing);
+      $("configForm").addEventListener("change", (ev) => {
+        if (ev.target.id === "quietEnabled") {
+          $("quietStart").disabled = !ev.target.checked;
+          $("quietEnd").disabled = !ev.target.checked;
+        }
+        markEditing();
+      });
+      $("testBtn").addEventListener("click", testWake);
+      statusTimer = setInterval(() => { if (!manualJob) loadStatus(); }, 1800);
+      window.addEventListener("pagehide", () => { clearInterval(statusTimer); clearTimeout(pollTimer); });
+    }
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", main, { once: true });
+    } else {
+      main();
+    }
+  </script>
+</body>
+</html>

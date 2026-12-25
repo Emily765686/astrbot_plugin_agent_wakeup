@@ -1,0 +1,61 @@
+{
+  "enabled": {
+    "description": "动态主动唤醒",
+    "type": "bool",
+    "default": false,
+    "hint": "打开后，监听白名单私聊的用户消息；沉默窗到期只叫醒机器人一次，是否开口由机器人决定。"
+  },
+  "min_silence_minutes": {
+    "description": "最短沉默窗（分钟）",
+    "type": "float",
+    "default": 30.0,
+    "hint": "每条用户消息后，在最短和最长之间重新随机等待时间。支持小数分钟，最小 0.05。"
+  },
+  "max_silence_minutes": {
+    "description": "最长沉默窗（分钟）",
+    "type": "float",
+    "default": 90.0,
+    "hint": "必须不小于最短沉默窗；到期只唤醒一次。"
+  },
+  "daily_limit": {
+    "description": "每日最多主动发送次数",
+    "type": "int",
+    "default": 6,
+    "hint": "只统计主 Agent 真正决定开口且成功投递的消息。用满后当天停止，次日免打扰结束时恢复。"
+  },
+  "daily_wake_limit": {
+    "description": "每日最多唤醒次数",
+    "type": "int",
+    "default": 12,
+    "hint": "每次唤醒计数一次，机器人说话或选择沉默都计入；用满后当天停止，次日恢复。"
+  },
+  "quiet_start": {
+    "description": "免打扰开始（HH:MM）",
+    "type": "string",
+    "default": "23:00",
+    "hint": "使用配置时区。与结束时间一起留空即关闭免打扰；支持跨午夜。"
+  },
+  "quiet_end": {
+    "description": "免打扰结束（HH:MM）",
+    "type": "string",
+    "default": "08:00",
+    "hint": "到点落在免打扰内会顺延到结束时再判断；起止相同也视为关闭。"
+  },
+  "whitelist": {
+    "description": "仅这些私聊生效",
+    "type": "list",
+    "default": [
+      
+    ],
+    "items": {
+      "type": "string"
+    },
+    "hint": "只接受私聊会话 ID；也可填纯 QQ 号自动补全。群聊永不参与。"
+  },
+  "timezone": {
+    "description": "计时与免打扰时区",
+    "type": "string",
+    "default": "Asia/Shanghai",
+    "hint": "IANA 时区名，例如 Asia/Shanghai。"
+  }
+}
