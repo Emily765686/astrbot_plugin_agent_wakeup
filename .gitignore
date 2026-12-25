@@ -13,3 +13,4 @@ wake_state*.json
 *.sqlite3
 .vscode/
 .idea/
+wake_state*.tmp
